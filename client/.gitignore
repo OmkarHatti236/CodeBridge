@@ -1,24 +1,80 @@
+
+# =====================================
+# Dependencies
+# =====================================
+node_modules/
+**/node_modules/
+
+# =====================================
+# Environment variables (IMPORTANT)
+# =====================================
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# =====================================
+# Build files
+# =====================================
+dist/
+build/
+out/
+**/dist/
+**/build/
+
+# =====================================
 # Logs
-logs
+# =====================================
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
-yarn-error.log*
 pnpm-debug.log*
-lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
+# =====================================
+# Testing and Coverage
+# =====================================
+coverage/
+.nyc_output/
 
-# Editor directories and files
+# =====================================
+# Vite / React
+# =====================================
+.vite/
+*.tsbuildinfo
+
+# =====================================
+# Cache
+# =====================================
+.cache/
+.parcel-cache/
+.eslintcache
+
+# =====================================
+# IDE and Editor
+# =====================================
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
+*.swp
+*.swo
+
+# =====================================
+# Operating System
+# =====================================
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+Thumbs.db
+desktop.ini
+
+# =====================================
+# Temporary files
+# =====================================
+tmp/
+temp/
+*.tmp
+*.bak
+
+# =====================================
+# Uploads and generated files
+# =====================================
+uploads/

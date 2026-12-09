@@ -81,6 +81,13 @@ export const getDashboard = async (req, res, next) => {
       .limit(5)
       .select('-code -testResults');
 
+    const skillsObj = user.skills ? (user.skills.toObject ? user.skills.toObject() : user.skills) : {};
+    const skillsArray = Object.entries(skillsObj).map(([key, value]) => ({
+      key,
+      label: key.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase()),
+      value,
+    }));
+
     return res.json({
       success: true,
       data: {
@@ -95,7 +102,8 @@ export const getDashboard = async (req, res, next) => {
           projectsSubmitted: projectSubs,
           achievementsCount: achievements.length,
         },
-        skills: user.skills,
+        skills: skillsArray,
+        weeklyActivity: weeklyData,
         weeklyData,
         recentSubmissions,
         recentAchievements: achievements.slice(0, 5),

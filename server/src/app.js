@@ -30,9 +30,26 @@ app.use(
   })
 );
 
+// Allow any localhost port in dev (Vite may shift ports), restrict to CLIENT_URL in prod
+const allowedOrigins =
+  config.nodeEnv === 'production'
+    ? [config.clientUrl]
+    : [
+        config.clientUrl,
+        'http://localhost:5173',
+        'http://localhost:5174',
+        'http://localhost:5175',
+        'http://localhost:3000',
+      ];
+
 app.use(
   cors({
-    origin: config.clientUrl,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (e.g. Postman, curl, mobile apps)
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.includes(origin)) return callback(null, true);
+      callback(new Error(`CORS: origin '${origin}' is not allowed`));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],

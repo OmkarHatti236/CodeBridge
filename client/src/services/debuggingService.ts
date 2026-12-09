@@ -22,13 +22,14 @@ export const debuggingService = {
   },
 
   async testFix(id: string, data: { code: string; language: Language }) {
-    const res = await api.post<ApiResponse<any>>(`/debugging/${id}/attempt`, {
+    const res = await api.post<ApiResponse<any>>(`/debugging/${id}/test`, {
       submittedCode: data.code,
     });
     const result = res.data.data;
     return {
-      passed: result?.status === 'PASSED',
+      passed: Boolean(result?.passed ?? result?.status === 'PASSED'),
       message: result?.message || (result?.status === 'PASSED' ? 'Verification tests passed' : 'Fix failed test assertions'),
+      testResults: result?.testResults || [],
       details: result,
     };
   },
@@ -36,11 +37,13 @@ export const debuggingService = {
   async submitFix(id: string, data: { code: string; language: Language; hintsUsed?: number }) {
     const res = await api.post<ApiResponse<any>>(`/debugging/${id}/attempt`, {
       submittedCode: data.code,
+      hintsUsed: data.hintsUsed || 0,
     });
     const result = res.data.data;
     return {
       isSolved: result?.status === 'PASSED',
       xpAwarded: result?.xpAwarded || 0,
+      testResults: result?.testResults || [],
       message: result?.message || (result?.status === 'PASSED' ? 'Bug fixed!' : 'Fix did not pass'),
     };
   },

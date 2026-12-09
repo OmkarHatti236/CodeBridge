@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import OpenAI from 'openai';
+import axios from 'axios';
 import { config } from '../config/index.js';
 import { AppError } from '../utils/AppError.js';
+import {
+  analyzeCodeReview,
+  explainConceptOrCode,
+  generateSmartHint,
+  generatePersonalizedRecommendations,
+} from '../services/localAiEngine.js';
 
 let openaiClient = null;
 
@@ -14,6 +21,24 @@ const getOpenAI = () => {
 };
 
 const isOpenAIConfigured = () => Boolean(config.openai.apiKey);
+const isGeminiConfigured = () => Boolean(process.env.GEMINI_API_KEY);
+
+async function callGeminiJson(systemPrompt, userPrompt) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const resp = await axios.post(
+    url,
+    {
+      contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.25 },
+    },
+    { timeout: 15000 }
+  );
+  const text = resp.data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  return JSON.parse(cleaned || '{}');
+}
 
 const reviewSchema = z.object({
   code: z.string().min(1).max(20000),
@@ -36,65 +61,6 @@ const hintSchema = z.object({
   hintLevel: z.number().min(1).max(3).default(1),
 });
 
-const recommendationsSchema = z.object({
-  skills: z.record(z.number()).optional(),
-  recentActivity: z.array(z.string()).optional().default([]),
-});
-
-// Heuristic fallback for offline/demo operation without API key
-const generateOfflineReview = (code, language) => {
-  const lines = code.split('\n');
-  const lineCount = lines.length;
-  const hasNestedLoops = (code.match(/for\s*\(|while\s*\(/g) || []).length > 1;
-  const hasRecursion = /function\s+(\w+).*?\1\s*\(/.test(code);
-
-  const timeComplexity = hasNestedLoops ? 'O(N²)' : hasRecursion ? 'O(2^N) or O(N log N)' : 'O(N)';
-  const spaceComplexity = /new\s+(Array|Map|Set)|\[\]|\{\}/.test(code) ? 'O(N)' : 'O(1)';
-
-  let score = 88;
-  const strengths = [
-    'Clean structure with readable variable declarations',
-    'Follows standard idiom conventions for ' + language,
-    'Appropriate algorithmic approach for the problem scope',
-  ];
-  const weaknesses = [];
-  const suggestions = [];
-
-  if (hasNestedLoops) {
-    score -= 10;
-    weaknesses.push('Nested loop iteration may degrade performance on large datasets (N > 10,000)');
-    suggestions.push('Consider using a HashMap or Two-Pointer technique to reduce runtime to O(N)');
-  }
-
-  if (!/try\s*\{|catch\s*\(|if\s*\(!|\s*=== null/.test(code)) {
-    weaknesses.push('Limited defensive input validation for edge cases (null, empty arrays, extreme bounds)');
-    suggestions.push('Add upfront guard clauses to immediately return for null or edge values');
-  }
-
-  if (lineCount > 40) {
-    suggestions.push('Decompose longer routines into smaller modular single-responsibility helper functions');
-  }
-
-  return {
-    overallScore: Math.max(score, 65),
-    summary: `Code exhibits structured logic in ${language}. Time complexity resolves around ${timeComplexity} with ${spaceComplexity} auxiliary memory.`,
-    strengths,
-    weaknesses: weaknesses.length > 0 ? weaknesses : ['Minimal potential edge-case oversights on boundary inputs'],
-    suggestions: suggestions.length > 0 ? suggestions : ['Write parameterized unit tests to assert boundary condition invariants'],
-    complexity: {
-      time: timeComplexity,
-      space: spaceComplexity,
-    },
-    security: [
-      'Input type boundary checks recommended before processing',
-    ],
-    cleanCode: [
-      'Keep variable names descriptive and contextual',
-      'Follow early exit guard pattern',
-    ],
-  };
-};
-
 // POST /api/v1/ai/review
 export const reviewCode = async (req, res, next) => {
   try {
@@ -102,12 +68,6 @@ export const reviewCode = async (req, res, next) => {
     if (!parsed.success) return next(new AppError(parsed.error.errors[0].message, 400));
     const { code, language, problemTitle } = parsed.data;
 
-    if (!isOpenAIConfigured()) {
-      const offlineReview = generateOfflineReview(code, language);
-      return res.json({ success: true, data: offlineReview });
-    }
-
-    const client = getOpenAI();
     const systemPrompt = `You are an expert senior code reviewer for CodeBridge. Return strict JSON with keys:
 "overallScore" (number 0-100),
 "summary" (string),
@@ -117,24 +77,35 @@ export const reviewCode = async (req, res, next) => {
 "complexity": { "time": string, "space": string },
 "security" (string array),
 "cleanCode" (string array)`;
-
     const prompt = `Review this ${language} code for problem "${problemTitle}":\n\`\`\`${language}\n${code}\n\`\`\``;
 
-    const completion = await client.chat.completions.create({
-      model: config.openai.model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: prompt },
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.2,
-    });
+    if (isOpenAIConfigured()) {
+      const client = getOpenAI();
+      const completion = await client.chat.completions.create({
+        model: config.openai.model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: prompt },
+        ],
+        response_format: { type: 'json_object' },
+        temperature: 0.2,
+      });
+      return res.json({ success: true, data: JSON.parse(completion.choices[0]?.message?.content || '{}') });
+    }
 
-    const parsedJson = JSON.parse(completion.choices[0]?.message?.content || '{}');
-    return res.json({ success: true, data: parsedJson });
+    if (isGeminiConfigured()) {
+      const data = await callGeminiJson(systemPrompt, prompt);
+      return res.json({ success: true, data });
+    }
+
+    return res.json({ success: true, data: analyzeCodeReview({ code, language, problemTitle }) });
   } catch (error) {
-    // If AI rate limit or failure, fallback cleanly to heuristics
-    const fallback = generateOfflineReview(req.body.code || '', req.body.language || 'javascript');
+    console.warn('AI review fallback triggered:', error?.message || error);
+    const fallback = analyzeCodeReview({
+      code: req.body.code || '',
+      language: req.body.language || 'javascript',
+      problemTitle: req.body.problemTitle || '',
+    });
     return res.json({ success: true, data: fallback });
   }
 };
@@ -146,44 +117,55 @@ export const explainCode = async (req, res, next) => {
     if (!parsed.success) return next(new AppError(parsed.error.errors[0].message, 400));
     const { code, language, level } = parsed.data;
 
-    if (!isOpenAIConfigured()) {
-      return res.json({
-        success: true,
-        data: {
-          explanation: `This ${language} implementation processes inputs systematically. At the ${level} engineering level, key considerations involve managing state transitions, allocating minimal auxiliary memory, and ensuring invariants hold true before recursion or looping exits.`,
-          breakdown: [
-            { lineOrBlock: 'Initialization', explanation: 'Establishes state variables and memory allocations.' },
-            { lineOrBlock: 'Core Logic', explanation: 'Executes transformation passes or recursive sub-problems.' },
-            { lineOrBlock: 'Termination', explanation: 'Returns evaluated result or formatted collection.' },
-          ],
-          keyConcepts: ['State Management', 'Loop Invariants', 'Memory Efficiency', 'Algorithmic Complexity'],
-        },
+    const depthGuidance =
+      level === 'beginner'
+        ? 'Use clear, jargon-free language, a helpful real-world analogy, and a short runnable starter example.'
+        : level === 'advanced'
+        ? 'Focus on under-the-hood internals, memory/concurrency trade-offs, edge cases, and production patterns.'
+        : 'Focus on execution mechanics, time/space complexity, idiomatic usage, and common bugs.';
+
+    const systemPrompt = `You are a senior engineering mentor. Return strict JSON with keys:
+"level": "${level}",
+"summary" (concise 1-sentence takeaway string),
+"explanation" (well-structured Markdown prose with numbered/bullet points; never put literal \\n escapes inside inline backticks),
+"codeExample": { "language": string, "title": string, "code": string } (clean multi-line code snippet illustrating the concept at ${level} depth),
+"breakdown" (array of { "lineOrBlock": string (clean readable heading without wrapping backticks), "explanation": string }),
+"commonPitfalls" (array of concise watchout strings),
+"keyConcepts" (string array).
+Target explanation depth: ${level}. ${depthGuidance}`;
+    const prompt = `Explain this ${language} code or engineering concept at ${level} depth:\n${code}`;
+
+    if (isOpenAIConfigured()) {
+      const client = getOpenAI();
+      const completion = await client.chat.completions.create({
+        model: config.openai.model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: prompt },
+        ],
+        response_format: { type: 'json_object' },
+        temperature: 0.3,
       });
+      const data = JSON.parse(completion.choices[0]?.message?.content || '{}');
+      return res.json({ success: true, data: { level, ...data } });
     }
 
-    const client = getOpenAI();
-    const systemPrompt = `You are a patient programming mentor. Return strict JSON with keys:
-"explanation" (detailed string),
-"breakdown" (array of { "lineOrBlock": string, "explanation": string }),
-"keyConcepts" (string array).
-Target explanation depth: ${level}`;
+    if (isGeminiConfigured()) {
+      const data = await callGeminiJson(systemPrompt, prompt);
+      return res.json({ success: true, data: { level, ...data } });
+    }
 
-    const prompt = `Explain this ${language} code:\n\`\`\`${language}\n${code}\n\`\`\``;
-
-    const completion = await client.chat.completions.create({
-      model: config.openai.model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: prompt },
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.3,
-    });
-
-    const parsedJson = JSON.parse(completion.choices[0]?.message?.content || '{}');
-    return res.json({ success: true, data: parsedJson });
+    return res.json({ success: true, data: explainConceptOrCode({ code, language, level }) });
   } catch (error) {
-    next(error);
+    console.warn('AI explain fallback triggered:', error?.message || error);
+    return res.json({
+      success: true,
+      data: explainConceptOrCode({
+        code: req.body.code || '',
+        language: req.body.language || 'python',
+        level: req.body.level || 'intermediate',
+      }),
+    });
   }
 };
 
@@ -195,84 +177,55 @@ export const getAIHint = async (req, res, next) => {
     const { currentCode, code, language, problemTitle, problemDescription, hintLevel } = parsed.data;
     const studentCode = currentCode || code;
 
-    const offlineHints = {
-      1: {
-        hint: `Think about the core data structure: Would a Hash Map, Stack, or Two-Pointer approach eliminate repeated iterations?`,
-        thoughtProcess: `Analyze whether lookups can be O(1) instead of rescanning an array.`,
-      },
-      2: {
-        hint: `Check your loop bounds and boundary edge cases (empty input, single element, negative values).`,
-        thoughtProcess: `Trace an example with length 0 and length 1 manually on paper.`,
-      },
-      3: {
-        hint: `Consider storing intermediate values in a lookup table or utilizing early termination once the condition is satisfied.`,
-        thoughtProcess: `Trade slight space complexity for optimal time complexity.`,
-      },
-    };
-
-    if (!isOpenAIConfigured()) {
-      return res.json({
-        success: true,
-        data: offlineHints[hintLevel] || offlineHints[1],
-      });
-    }
-
-    const client = getOpenAI();
     const systemPrompt = `You are a progressive coding mentor. Return strict JSON with keys:
 "hint" (concise string without giving full answer),
 "thoughtProcess" (short string explaining the engineering mindset).
 Hint level ${hintLevel}/3.`;
-
     const prompt = `Problem: ${problemTitle}\nDescription: ${problemDescription}\nStudent Code:\n\`\`\`${language}\n${studentCode}\n\`\`\``;
 
-    const completion = await client.chat.completions.create({
-      model: config.openai.model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: prompt },
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.3,
-    });
+    if (isOpenAIConfigured()) {
+      const client = getOpenAI();
+      const completion = await client.chat.completions.create({
+        model: config.openai.model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: prompt },
+        ],
+        response_format: { type: 'json_object' },
+        temperature: 0.3,
+      });
+      return res.json({ success: true, data: JSON.parse(completion.choices[0]?.message?.content || '{}') });
+    }
 
-    const parsedJson = JSON.parse(completion.choices[0]?.message?.content || '{}');
-    return res.json({ success: true, data: parsedJson });
+    if (isGeminiConfigured()) {
+      const data = await callGeminiJson(systemPrompt, prompt);
+      return res.json({ success: true, data });
+    }
+
+    return res.json({
+      success: true,
+      data: generateSmartHint({ currentCode: studentCode, language, problemTitle, problemDescription, hintLevel }),
+    });
   } catch (error) {
-    const hintLevel = req.body.hintLevel || 1;
-    const offlineHints = {
-      1: {
-        hint: `Think about whether a Hash Map or Two-Pointer technique can reduce redundant scans.`,
-        thoughtProcess: `Strive for O(N) rather than O(N²).`,
-      },
-      2: {
-        hint: `Inspect boundary values: what happens if the input is empty or has exactly one element?`,
-        thoughtProcess: `Trace minimum input cases.`,
-      },
-      3: {
-        hint: `Store visited items in a Set/Map to verify existence in O(1) constant time.`,
-        thoughtProcess: `Trade minimal auxiliary space for speed.`,
-      },
-    };
-    return res.json({ success: true, data: offlineHints[hintLevel] || offlineHints[1] });
+    console.warn('AI hint fallback triggered:', error?.message || error);
+    return res.json({
+      success: true,
+      data: generateSmartHint({
+        currentCode: req.body.currentCode || req.body.code || '',
+        language: req.body.language || 'python',
+        problemTitle: req.body.problemTitle || '',
+        problemDescription: req.body.problemDescription || '',
+        hintLevel: req.body.hintLevel || 1,
+      }),
+    });
   }
 };
 
 // GET or POST /api/v1/ai/recommendations
 export const getRecommendations = async (req, res, next) => {
   try {
-    return res.json({
-      success: true,
-      data: {
-        recommendedCategory: 'Data Structures & Production Debugging',
-        focusAreas: [
-          'Binary Search & Two-Pointer Invariants',
-          'Concurrency, Async/Await Error Handling & Race Conditions',
-          'Database Query Optimization & Indexing Strategies',
-        ],
-        motivation:
-          'Consistent practice in edge-case verification and modular clean code will set you apart in senior engineering technical rounds.',
-      },
-    });
+    const recs = await generatePersonalizedRecommendations({ userId: req.user._id });
+    return res.json({ success: true, data: recs });
   } catch (error) {
     next(error);
   }

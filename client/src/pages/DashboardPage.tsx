@@ -34,7 +34,7 @@ import { StatusBadge } from '../components/common/StatusBadge';
 import type { DashboardStats, SkillDataPoint, WeeklyDataPoint } from '../types';
 
 export const DashboardPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [weeklyActivity, setWeeklyActivity] = useState<WeeklyDataPoint[]>([]);
@@ -44,7 +44,10 @@ export const DashboardPage: React.FC = () => {
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
-        const data = await analyticsService.getDashboard();
+        const [data] = await Promise.all([
+          analyticsService.getDashboard(),
+          refreshUser(),
+        ]);
         setStats(data.stats);
         setWeeklyActivity(data.weeklyActivity || []);
         setSkills(data.skills || []);
@@ -57,7 +60,7 @@ export const DashboardPage: React.FC = () => {
     };
 
     fetchDashboardData();
-  }, []);
+  }, [refreshUser]);
 
   if (loading) {
     return (
@@ -69,7 +72,7 @@ export const DashboardPage: React.FC = () => {
   }
 
   // Calculate student level based on XP (every 500 XP is 1 level)
-  const userXp = user?.xp || stats?.xp || 0;
+  const userXp = stats?.xp ?? user?.xp ?? 0;
   const level = Math.floor(userXp / 500) + 1;
   const xpCurrentLevel = userXp % 500;
   const xpProgress = Math.min(100, Math.round((xpCurrentLevel / 500) * 100));
@@ -77,7 +80,7 @@ export const DashboardPage: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Welcome Banner */}
-      <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-[#0a1628] via-[#0f2042] to-[#0a1628] border border-slate-800 shadow-xl relative overflow-hidden">
+      <div className="dark-banner p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-[#0a1628] via-[#0f2042] to-[#0a1628] border border-slate-800 shadow-xl relative overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -142,7 +145,7 @@ export const DashboardPage: React.FC = () => {
             <Flame className="w-6 h-6 fill-amber-400" />
           </div>
           <div>
-            <div className="text-2xl font-extrabold text-white font-['Outfit']">{user?.streak || stats?.streak || 0} Days</div>
+            <div className="text-2xl font-extrabold text-white font-['Outfit']">{stats?.streak ?? user?.streak ?? 0} Days</div>
             <div className="text-xs text-slate-400 font-medium">Daily Streak</div>
           </div>
         </div>
@@ -289,7 +292,20 @@ export const DashboardPage: React.FC = () => {
                     <td className="py-3 text-slate-300">
                       {sub.passedCount} / {sub.totalCount} passed
                     </td>
-                    <td className="py-3 text-teal-400 font-semibold">+{sub.xpAwarded} XP</td>
+                    <td className="py-3 font-semibold">
+                      {sub.xpAwarded > 0 ? (
+                        <span className="text-teal-400">+{sub.xpAwarded} XP</span>
+                      ) : sub.status === 'ACCEPTED' ? (
+                        <span
+                          className="text-slate-400 font-medium"
+                          title="XP is awarded once per problem on your first accepted solution"
+                        >
+                          Already earned
+                        </span>
+                      ) : (
+                        <span className="text-slate-500 font-normal">—</span>
+                      )}
+                    </td>
                     <td className="py-3 text-right text-slate-500">
                       {new Date(sub.createdAt).toLocaleDateString()}
                     </td>

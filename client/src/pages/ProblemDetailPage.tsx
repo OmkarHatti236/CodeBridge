@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import Editor from '@monaco-editor/react';
+import { CodeEditor } from '../components/common/CodeEditor';
 import { problemsService } from '../services/problemsService';
 import { aiService, type CodeReviewResult } from '../services/aiService';
 import { DifficultyBadge } from '../components/common/DifficultyBadge';
@@ -24,8 +24,12 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { CodingProblem, Language, Submission, RunCodeResult } from '../types';
+import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 export const ProblemDetailPage: React.FC = () => {
+  const { theme } = useTheme();
+  const { refreshUser } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [problem, setProblem] = useState<CodingProblem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,7 +63,9 @@ export const ProblemDetailPage: React.FC = () => {
         const initialLang: Language = data.supportedLanguages?.[0] || 'python';
         setLanguage(initialLang);
         setCode(data.starterCode?.[initialLang] || '# Write your solution here\n');
-        if (data.examples?.[0]?.input) {
+        if (data.testCases?.[0]?.input) {
+          setCustomInput(data.testCases[0].input);
+        } else if (data.examples?.[0]?.input) {
           setCustomInput(data.examples[0].input);
         }
       } catch (err: any) {
@@ -101,6 +107,7 @@ export const ProblemDetailPage: React.FC = () => {
         code,
         language,
         input: customInput,
+        problemId: id,
       });
       setRunResult(res);
       toast.success('Execution completed');
@@ -124,7 +131,12 @@ export const ProblemDetailPage: React.FC = () => {
       setSubmissionResult(sub);
 
       if (sub.status === 'ACCEPTED') {
-        toast.success(`🎉 Accepted! +${sub.xpAwarded} XP awarded to your profile!`);
+        if (sub.xpAwarded > 0) {
+          toast.success(`🎉 Accepted! +${sub.xpAwarded} XP awarded to your profile!`);
+          void refreshUser();
+        } else {
+          toast.success('🎉 Accepted! (XP was already earned on your first solve.)');
+        }
       } else {
         toast.error(`Solution outcome: ${sub.status.replace(/_/g, ' ')}`);
       }
@@ -295,7 +307,7 @@ export const ProblemDetailPage: React.FC = () => {
           </div>
 
           {/* Problem Body */}
-          <div className="prose prose-invert max-w-none text-xs text-slate-300 leading-relaxed whitespace-pre-line">
+          <div className={`prose ${theme === 'dark' ? 'prose-invert' : ''} max-w-none text-xs text-slate-300 leading-relaxed whitespace-pre-line`}>
             {problem.description}
           </div>
 
@@ -356,20 +368,14 @@ export const ProblemDetailPage: React.FC = () => {
         <div className="lg:col-span-7 flex flex-col h-full overflow-hidden">
           {/* Editor Area (takes top 58%) */}
           <div className="h-[58%] border-b border-slate-800 relative">
-            <Editor
+            <CodeEditor
               height="100%"
               language={language === 'cpp' ? 'cpp' : language === 'javascript' ? 'javascript' : language === 'java' ? 'java' : 'python'}
-              theme="vs-dark"
+              theme={theme === 'light' ? 'light' : 'vs-dark'}
               value={code}
               onChange={(value) => setCode(value || '')}
               options={{
-                fontSize: 13,
-                fontFamily: "'JetBrains Mono', Consolas, monospace",
-                minimap: { enabled: false },
-                scrollBeyondLastLine: false,
-                lineNumbers: 'on',
                 roundedSelection: false,
-                automaticLayout: true,
                 tabSize: 4,
                 bracketPairColorization: { enabled: true },
               }}
@@ -442,8 +448,14 @@ export const ProblemDetailPage: React.FC = () => {
                           </span>
                         </div>
                         {submissionResult.status === 'ACCEPTED' && (
-                          <span className="text-teal-400 font-sans font-bold text-xs">
-                            +{submissionResult.xpAwarded} XP Earned
+                          <span
+                            className={`font-sans font-bold text-xs ${
+                              submissionResult.xpAwarded > 0 ? 'text-teal-400' : 'text-slate-400'
+                            }`}
+                          >
+                            {submissionResult.xpAwarded > 0
+                              ? `+${submissionResult.xpAwarded} XP Earned`
+                              : 'XP Already Earned'}
                           </span>
                         )}
                       </div>
@@ -477,7 +489,7 @@ export const ProblemDetailPage: React.FC = () => {
                             <div className="grid grid-cols-2 gap-2 mt-2">
                               <div>
                                 <span className="text-[10px] text-slate-400 uppercase font-sans">Input:</span>
-                                <pre className="bg-black/40 p-1.5 rounded mt-0.5 text-[11px] overflow-x-auto">
+                                <pre className="bg-black/40 p-1.5 rounded mt-0.5 text-[11px] text-slate-200 overflow-x-auto">
                                   {res.input}
                                 </pre>
                               </div>

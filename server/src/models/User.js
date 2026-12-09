@@ -98,7 +98,22 @@ userSchema.methods.updateStreak = function () {
   this.lastActivityDate = now;
 };
 
-userSchema.index({ email: 1 });
+/**
+ * Increment specified skill scores, defaulting missing/nullish values to 0
+ * and clamping each score to [0, 100].
+ * @param {Record<string, number>} increments
+ */
+userSchema.methods.incrementSkills = function (increments) {
+  if (!this.skills || !increments) return;
+  const skillsObj = this.skills.toObject ? this.skills.toObject() : this.skills;
+  if (!skillsObj || typeof skillsObj !== 'object') return;
+  for (const [skill, delta] of Object.entries(increments)) {
+    if (Object.prototype.hasOwnProperty.call(skillsObj, skill) && typeof delta === 'number') {
+      this.skills[skill] = Math.min(100, Math.max(0, (this.skills[skill] ?? 0) + delta));
+    }
+  }
+};
+
 userSchema.index({ role: 1 });
 
 export default mongoose.model('User', userSchema);

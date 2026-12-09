@@ -33,11 +33,12 @@ export const problemsService = {
     return res.data.data?.problem || res.data.data;
   },
 
-  async runCode(data: { code: string; language: Language; input?: string }): Promise<RunCodeResult> {
+  async runCode(data: { code: string; language: Language; input?: string; problemId?: string }): Promise<RunCodeResult> {
     const res = await api.post<ApiResponse<RunCodeResult>>('/code/run', {
       code: data.code,
       language: data.language,
       stdin: data.input || '',
+      problemId: data.problemId,
     });
     return res.data.data!;
   },

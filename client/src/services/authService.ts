@@ -17,12 +17,12 @@ export const authService = {
   },
 
   async getMe(): Promise<User> {
-    const res = await api.get<ApiResponse<User>>('/users/me');
-    return res.data.data!;
+    const res = await api.get<ApiResponse<{ user: User }>>('/auth/me');
+    return res.data.data!.user;
   },
 
   async updateProfile(data: Partial<Pick<User, 'name' | 'bio' | 'institution' | 'avatar'>>): Promise<User> {
-    const res = await api.put<ApiResponse<User>>('/users/profile', data);
-    return res.data.data!;
+    const res = await api.patch<ApiResponse<{ user: User }>>('/users/profile', data);
+    return res.data.data!.user;
   },
 };

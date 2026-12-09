@@ -75,11 +75,13 @@ export const DebuggingListPage: React.FC = () => {
             className="input py-1.5 text-xs w-auto bg-[#0a1628]"
           >
             <option value="">All Categories</option>
-            <option value="Logic Bug">Logic Bug</option>
-            <option value="Async/Promises">Async/Promises</option>
-            <option value="Memory & State">Memory & State</option>
-            <option value="Security">Security</option>
-            <option value="Data Structures">Data Structures</option>
+            <option value="Logic Errors">Logic Errors</option>
+            <option value="Off-by-One Errors">Off-by-One Errors</option>
+            <option value="Null/Undefined Errors">Null/Undefined Errors</option>
+            <option value="Recursion Errors">Recursion Errors</option>
+            <option value="Missing Return">Missing Return</option>
+            <option value="Async/Await Errors">Async/Await Errors</option>
+            <option value="Array Index Errors">Array Index Errors</option>
           </select>
         </div>
       </div>

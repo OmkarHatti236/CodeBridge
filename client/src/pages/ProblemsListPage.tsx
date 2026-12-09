@@ -45,15 +45,18 @@ export const ProblemsListPage: React.FC = () => {
 
   const categories = [
     'All Categories',
-    'Arrays & Hashing',
+    'Arrays',
     'Strings',
-    'Two Pointers',
-    'Stack & Queue',
+    'Hashing',
+    'Sorting',
+    'Searching',
+    'Recursion',
     'Linked Lists',
-    'Binary Search',
-    'Trees & Graphs',
+    'Stacks',
+    'Queues',
+    'Trees',
+    'Graphs',
     'Dynamic Programming',
-    'System Design Algorithms',
   ];
 
   return (
@@ -76,13 +79,13 @@ export const ProblemsListPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-3">
           {/* Search box */}
           <div className="relative min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="Search problem title or tag..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="input pl-9 py-1.5 text-xs"
+              className="input pl-10 py-1.5 text-xs"
             />
           </div>
 

@@ -22,7 +22,7 @@ import type { IndustryProject, ProjectTask } from '../types';
 
 export const ProjectDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const [project, setProject] = useState<IndustryProject | null>(null);
+  const [project, setProject] = useState<(IndustryProject & { taskStatuses?: Record<string, string>; taskSubmissions?: Record<string, any> }) | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Selected task to submit
@@ -79,12 +79,14 @@ export const ProjectDetailPage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await projectsService.submitTask(id, selectedTask._id, {
+      const res = await projectsService.submitTask(id, selectedTask._id, {
         repositoryUrl: repoUrl,
         notes,
         codeSnippet,
       });
-      toast.success('Task submitted for mentor review!');
+      toast.success(res.message || 'Task submitted for mentor review!');
+      const updated = await projectsService.getProject(id);
+      setProject(updated);
       setSelectedTask(null);
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Submission failed');
@@ -192,6 +194,8 @@ export const ProjectDetailPage: React.FC = () => {
           <div className="space-y-4">
             {project.tasks?.map((task, idx) => {
               const isExpanded = expandedTasks.includes(task._id);
+              const taskStatus = project.taskStatuses?.[task._id];
+              const taskSub = project.taskSubmissions?.[task._id];
               return (
                 <div
                   key={task._id}
@@ -217,6 +221,7 @@ export const ProjectDetailPage: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {taskStatus && <StatusBadge status={taskStatus} />}
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -224,7 +229,7 @@ export const ProjectDetailPage: React.FC = () => {
                         }}
                         className="btn-primary text-xs py-1 px-3"
                       >
-                        Submit Task
+                        {taskStatus ? 'Update Submission' : 'Submit Task'}
                       </button>
                       {isExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
                     </div>
@@ -250,6 +255,29 @@ export const ProjectDetailPage: React.FC = () => {
                           ))}
                         </ul>
                       </div>
+
+                      {taskSub && (
+                        <div className="p-3.5 rounded-xl bg-teal-950/20 border border-teal-500/20 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-teal-300 flex items-center gap-1.5">
+                              <MessageSquareQuote className="w-3.5 h-3.5" /> Mentor Feedback
+                            </span>
+                            {taskSub.repositoryUrl && (
+                              <a
+                                href={taskSub.repositoryUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-blue-400 hover:underline font-mono truncate max-w-[240px]"
+                              >
+                                {taskSub.repositoryUrl}
+                              </a>
+                            )}
+                          </div>
+                          {taskSub.reviewFeedback && (
+                            <p className="text-slate-300 leading-relaxed">{taskSub.reviewFeedback}</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -286,14 +314,14 @@ export const ProjectDetailPage: React.FC = () => {
                   GitHub / Git Repository URL <span className="text-rose-400">*</span>
                 </label>
                 <div className="relative">
-                  <GitBranch className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                  <GitBranch className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="url"
                     required
                     placeholder="https://github.com/username/project/pull/1"
                     value={repoUrl}
                     onChange={(e) => setRepoUrl(e.target.value)}
-                    className="input pl-9"
+                    className="input pl-10"
                   />
                 </div>
               </div>

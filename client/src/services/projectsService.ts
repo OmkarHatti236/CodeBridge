@@ -16,18 +16,29 @@ export const projectsService = {
     };
   },
 
-  async getProject(id: string): Promise<IndustryProject> {
+  async getProject(id: string): Promise<IndustryProject & { taskStatuses?: Record<string, string>; taskSubmissions?: Record<string, ProjectSubmission> }> {
     const res = await api.get<ApiResponse<any>>(`/projects/${id}`);
-    return res.data.data?.project || res.data.data;
+    const payload = res.data.data;
+    if (payload?.project) {
+      return {
+        ...payload.project,
+        taskStatuses: payload.taskStatuses || {},
+        taskSubmissions: payload.taskSubmissions || {},
+      };
+    }
+    return payload;
   },
 
   async getMyProjects(): Promise<{ project: IndustryProject; submissions: ProjectSubmission[] }[]> {
     const res = await api.get<ApiResponse<any>>('/projects/my-projects');
-    return res.data.data || [];
+    return res.data.data?.projects || res.data.data || [];
   },
 
-  async submitTask(projectId: string, taskId: string, data: { repositoryUrl: string; notes?: string; codeSnippet?: string }): Promise<ProjectSubmission> {
-    const res = await api.post<ApiResponse<ProjectSubmission>>(`/projects/${projectId}/tasks/${taskId}/submit`, data);
-    return res.data.data!;
+  async submitTask(projectId: string, taskId: string, data: { repositoryUrl: string; notes?: string; codeSnippet?: string }): Promise<{ submission: ProjectSubmission; message?: string }> {
+    const res = await api.post<ApiResponse<any>>(`/projects/${projectId}/tasks/${taskId}/submit`, data);
+    return {
+      submission: res.data.data?.submission || res.data.data,
+      message: res.data.message,
+    };
   },
 };

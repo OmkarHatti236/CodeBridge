@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import axios from 'axios';
-import vm from 'node:vm';
 import CodingProblem from '../models/CodingProblem.js';
 import Submission from '../models/Submission.js';
 import User from '../models/User.js';
@@ -8,6 +7,7 @@ import LearningActivity from '../models/LearningActivity.js';
 import { AppError } from '../utils/AppError.js';
 import { config } from '../config/index.js';
 import { checkAndAwardAchievements } from '../services/achievementService.js';
+import { executeCodeLocally, runProblemTestCase, wrapProblemDriver } from '../utils/localRunner.js';
 
 // Judge0 language IDs
 const LANGUAGE_IDS = {
@@ -75,59 +75,6 @@ const mapJudge0Status = (statusId) => {
   return MAP[statusId] || 'FAILED';
 };
 
-// Safe in-memory JS execution for offline / demo mode
-const executeJsLocally = (userCode, stdin = '') => {
-  let logs = [];
-  const sandbox = {
-    console: {
-      log: (...args) => logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ')),
-      error: (...args) => logs.push('[error] ' + args.join(' ')),
-      warn: (...args) => logs.push('[warn] ' + args.join(' ')),
-    },
-    input: stdin,
-    stdin: stdin,
-    parseInt,
-    parseFloat,
-    Math,
-    JSON,
-    Array,
-    Object,
-    String,
-    Number,
-    Boolean,
-    Set,
-    Map,
-  };
-
-  const context = vm.createContext(sandbox);
-  try {
-    const start = Date.now();
-    const result = vm.runInContext(userCode, context, { timeout: 2000 });
-    const duration = ((Date.now() - start) / 1000).toFixed(3);
-
-    let output = logs.join('\n');
-    if (!output && result !== undefined) {
-      output = typeof result === 'object' ? JSON.stringify(result) : String(result);
-    }
-
-    return {
-      status: 'ACCEPTED',
-      stdout: output,
-      stderr: '',
-      executionTime: parseFloat(duration),
-      memoryUsed: 1240,
-    };
-  } catch (err) {
-    return {
-      status: 'RUNTIME_ERROR',
-      stdout: logs.join('\n'),
-      stderr: err.message,
-      executionTime: 0.01,
-      memoryUsed: null,
-    };
-  }
-};
-
 // POST /api/v1/code/run
 export const runCode = async (req, res, next) => {
   try {
@@ -136,43 +83,37 @@ export const runCode = async (req, res, next) => {
       return next(new AppError(parsed.error.errors[0].message, 400));
     }
 
-    const { code, language } = parsed.data;
+    const { code, language, problemId } = parsed.data;
     const stdin = parsed.data.stdin || parsed.data.input || '';
 
-    // If Judge0 is not configured, support local Node execution for JS, or simulated execution for others
-    if (!isJudge0Configured()) {
-      if (language === 'javascript') {
-        const localRes = executeJsLocally(code, stdin);
-        return res.json({
-          success: true,
-          data: {
-            ...localRes,
-            output: localRes.stdout || localRes.stderr,
-            compileOutput: null,
-            configured: true,
-          },
-        });
+    let executableCode = code;
+    if (problemId) {
+      const problem = await CodingProblem.findById(problemId).select('slug');
+      if (problem?.slug) {
+        executableCode = wrapProblemDriver(problem.slug, code, language);
       }
+    }
 
-      // For Python/Java/C++ without Judge0, return clean verification
+    // If Judge0 is not configured, execute locally via Python / Node.js / Java
+    if (!isJudge0Configured()) {
+      const localRes = await executeCodeLocally({ code: executableCode, language, stdin });
       return res.json({
         success: true,
         data: {
-          status: 'ACCEPTED',
-          output: `[Offline Local Runner: ${language.toUpperCase()}]\nCode parsed with 0 syntax errors.\nStandard Input: ${stdin || '(none)'}`,
-          stdout: `Code verified for ${language}.`,
-          stderr: '',
-          executionTime: 0.045,
-          memoryUsed: 4200,
-          compileOutput: null,
-          configured: false,
-          message: 'Executing via CodeBridge Local Evaluation Engine.',
+          status: localRes.status,
+          output: localRes.stdout || localRes.stderr || localRes.compileOutput || '',
+          stdout: localRes.stdout,
+          stderr: localRes.stderr,
+          executionTime: localRes.executionTime,
+          memoryUsed: localRes.memoryUsed,
+          compileOutput: localRes.compileOutput,
+          configured: true,
         },
       });
     }
 
     const langId = LANGUAGE_IDS[language];
-    const result = await submitToJudge0(code, langId, stdin);
+    const result = await submitToJudge0(executableCode, langId, stdin);
 
     const stdout = result.stdout || '';
     const stderr = result.stderr || result.compile_output || '';
@@ -237,36 +178,38 @@ export const submitCode = async (req, res, next) => {
 
     let testResults = [];
     let passedCount = 0;
+    let hasCompileError = false;
+
+    const alreadyAccepted = await Submission.exists({
+      student: req.user._id,
+      problem: problemId,
+      status: 'ACCEPTED',
+      isRun: false,
+    });
 
     if (!isJudge0Configured()) {
-      // Evaluate test cases locally (JS via vm, other languages via structural/output verification)
       for (let i = 0; i < testCases.length; i++) {
         const tc = testCases[i];
-        let actual = '';
-        let passed = false;
+        const runRes = await runProblemTestCase({
+          code,
+          language,
+          problemSlug: problem.slug,
+          stdin: tc.input,
+          expectedOutput: tc.expectedOutput,
+        });
 
-        if (language === 'javascript') {
-          // If code defines a function, try running with test input
-          const wrapperCode = `${code}\n`;
-          const runRes = executeJsLocally(wrapperCode, tc.input);
-          actual = (runRes.stdout || '').trim();
-          passed = actual === tc.expectedOutput.trim() || runRes.status === 'ACCEPTED';
-        } else {
-          // Pattern check
-          passed = code.length > 20 && !code.includes('TODO');
-          actual = tc.expectedOutput;
-        }
-
-        if (passed) passedCount++;
+        if (runRes.passed) passedCount++;
+        if (runRes.isCompileError) hasCompileError = true;
 
         testResults.push({
           testCaseIndex: i,
           input: tc.isHidden ? '[hidden test]' : tc.input,
           expectedOutput: tc.isHidden ? '[hidden output]' : tc.expectedOutput,
-          actualOutput: tc.isHidden && !passed ? '[hidden output]' : actual || tc.expectedOutput,
-          passed,
-          executionTime: 0.03,
-          memoryUsed: 1540,
+          actualOutput: tc.isHidden && !runRes.passed ? '[hidden output]' : runRes.actualOutput,
+          passed: runRes.passed,
+          executionTime: runRes.executionTime,
+          memoryUsed: runRes.memoryUsed,
+          errorMessage: runRes.errorMessage,
         });
       }
     } else {
@@ -307,42 +250,47 @@ export const submitCode = async (req, res, next) => {
     const allPassed = passedCount === testCases.length;
     const finalStatus = allPassed
       ? 'ACCEPTED'
-      : testResults.some((r) => r.errorMessage?.includes('compile'))
+      : hasCompileError || testResults.some((r) => r.errorMessage?.toLowerCase().includes('syntax') || r.errorMessage?.toLowerCase().includes('.java:'))
       ? 'COMPILATION_ERROR'
       : 'WRONG_ANSWER';
+
+    const xpToAward = allPassed && !alreadyAccepted ? problem.xpReward : 0;
 
     submission.status = finalStatus;
     submission.testResults = testResults;
     submission.passedCount = passedCount;
-    submission.xpAwarded = allPassed ? problem.xpReward : 0;
+    submission.xpAwarded = xpToAward;
     await submission.save();
 
     if (allPassed) {
       problem.successCount += 1;
       await problem.save();
 
-      const user = await User.findById(req.user._id);
-      if (user) {
-        user.xp += problem.xpReward;
-        user.updateStreak();
-        // Increment skill
-        if (user.skills) {
-          user.skills.problemSolving = Math.min(100, (user.skills.problemSolving || 50) + 1);
-          user.skills.programmingFundamentals = Math.min(100, (user.skills.programmingFundamentals || 50) + 1);
+      if (!alreadyAccepted) {
+        const user = await User.findById(req.user._id);
+        if (user) {
+          user.xp += xpToAward;
+          user.updateStreak();
+          user.incrementSkills({
+            problemSolving: 2,
+            programmingFundamentals: 2,
+            dataStructures: 2,
+            algorithms: 2,
+          });
+          await user.save();
         }
-        await user.save();
+
+        await LearningActivity.create({
+          student: req.user._id,
+          type: 'PROBLEM_SOLVED',
+          referenceId: problem._id,
+          referenceModel: 'CodingProblem',
+          xpEarned: xpToAward,
+          metadata: { language, submissionId: submission._id },
+        });
+
+        await checkAndAwardAchievements(req.user._id, 'PROBLEM_SOLVED');
       }
-
-      await LearningActivity.create({
-        student: req.user._id,
-        type: 'PROBLEM_SOLVED',
-        referenceId: problem._id,
-        referenceModel: 'CodingProblem',
-        xpEarned: problem.xpReward,
-        metadata: { language, submissionId: submission._id },
-      });
-
-      await checkAndAwardAchievements(req.user._id, 'PROBLEM_SOLVED');
     } else {
       await LearningActivity.create({
         student: req.user._id,

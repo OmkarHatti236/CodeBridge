@@ -86,7 +86,7 @@ const problems = [
     ],
     testCases: [
       { input: '()', expectedOutput: 'true', isHidden: false },
-      { input: '()[]{} ', expectedOutput: 'true', isHidden: false },
+      { input: '()[]{}', expectedOutput: 'true', isHidden: false },
       { input: '(]', expectedOutput: 'false', isHidden: false },
       { input: '{[]}', expectedOutput: 'true', isHidden: true },
     ],

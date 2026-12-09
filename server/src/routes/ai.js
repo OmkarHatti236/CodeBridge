@@ -10,6 +10,7 @@ router.use(authenticate, aiRateLimiter);
 router.post('/review', reviewCode);
 router.post('/explain', explainCode);
 router.post('/hint', getAIHint);
+router.get('/recommendations', getRecommendations);
 router.post('/recommendations', getRecommendations);
 
 export default router;

@@ -54,14 +54,14 @@ export const RegisterPage: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">Full Name</label>
             <div className="relative">
-              <UserIcon className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <UserIcon className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Alex Morgan"
-                className="input pl-9"
+                className="input pl-10"
               />
             </div>
           </div>
@@ -69,14 +69,14 @@ export const RegisterPage: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">Email Address</label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="alex.morgan@university.edu"
-                className="input pl-9"
+                className="input pl-10"
               />
             </div>
           </div>
@@ -84,13 +84,13 @@ export const RegisterPage: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">Institution / University</label>
             <div className="relative">
-              <Building className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <Building className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={institution}
                 onChange={(e) => setInstitution(e.target.value)}
                 placeholder="Apex Institute of Technology"
-                className="input pl-9"
+                className="input pl-10"
               />
             </div>
           </div>
@@ -98,14 +98,14 @@ export const RegisterPage: React.FC = () => {
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">Password (Min. 8 characters)</label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="input pl-9"
+                className="input pl-10"
               />
             </div>
           </div>

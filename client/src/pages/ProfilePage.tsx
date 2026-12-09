@@ -44,16 +44,16 @@ export const ProfilePage: React.FC = () => {
 
   // Skills mapping
   const skillsList = [
-    { label: 'Problem Solving', value: user?.skills?.problemSolving ?? 50 },
-    { label: 'Programming Fundamentals', value: user?.skills?.programmingFundamentals ?? 60 },
-    { label: 'Data Structures', value: user?.skills?.dataStructures ?? 45 },
-    { label: 'Algorithms & Complexity', value: user?.skills?.algorithms ?? 40 },
-    { label: 'Production Debugging', value: user?.skills?.debugging ?? 55 },
-    { label: 'Code Quality & Clean Code', value: user?.skills?.codeQuality ?? 50 },
-    { label: 'Project Development', value: user?.skills?.projectDevelopment ?? 35 },
-    { label: 'API Development', value: user?.skills?.apiDevelopment ?? 40 },
-    { label: 'Database Fundamentals', value: user?.skills?.databaseFundamentals ?? 40 },
-    { label: 'Collaboration & Git', value: user?.skills?.collaboration ?? 50 },
+    { label: 'Problem Solving', value: user?.skills?.problemSolving ?? 0 },
+    { label: 'Programming Fundamentals', value: user?.skills?.programmingFundamentals ?? 0 },
+    { label: 'Data Structures', value: user?.skills?.dataStructures ?? 0 },
+    { label: 'Algorithms & Complexity', value: user?.skills?.algorithms ?? 0 },
+    { label: 'Production Debugging', value: user?.skills?.debugging ?? 0 },
+    { label: 'Code Quality & Clean Code', value: user?.skills?.codeQuality ?? 0 },
+    { label: 'Project Development', value: user?.skills?.projectDevelopment ?? 0 },
+    { label: 'API Development', value: user?.skills?.apiDevelopment ?? 0 },
+    { label: 'Database Fundamentals', value: user?.skills?.databaseFundamentals ?? 0 },
+    { label: 'Collaboration & Git', value: user?.skills?.collaboration ?? 0 },
   ];
 
   return (

@@ -30,9 +30,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const currentUser = await authService.getMe();
       setUser(currentUser);
-    } catch (err) {
-      localStorage.removeItem('accessToken');
-      setUser(null);
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        localStorage.removeItem('accessToken');
+        setUser(null);
+      }
     } finally {
       setIsLoading(false);
     }

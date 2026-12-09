@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import Editor from '@monaco-editor/react';
+import { CodeEditor } from '../components/common/CodeEditor';
 import { debuggingService } from '../services/debuggingService';
 import { DifficultyBadge } from '../components/common/DifficultyBadge';
 import {
@@ -18,8 +18,12 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { DebuggingExercise } from '../types';
+import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 export const DebuggingArenaPage: React.FC = () => {
+  const { theme } = useTheme();
+  const { refreshUser } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [exercise, setExercise] = useState<DebuggingExercise | null>(null);
   const [loading, setLoading] = useState(true);
@@ -101,8 +105,21 @@ export const DebuggingArenaPage: React.FC = () => {
 
       if (res.isSolved) {
         setSolved(true);
-        toast.success(`🎉 Bug Neutralized! +${res.xpAwarded} XP awarded!`);
+        setTestResult({
+          passed: true,
+          message: res.message,
+          testResults: res.testResults,
+        });
+        toast.success(res.xpAwarded > 0 ? `🎉 Bug Neutralized! +${res.xpAwarded} XP awarded!` : '🎉 All checks passed!');
+        if (res.xpAwarded > 0) {
+          void refreshUser();
+        }
       } else {
+        setTestResult({
+          passed: false,
+          message: res.message,
+          testResults: res.testResults,
+        });
         toast.error(res.message || 'Solution did not pass test verification');
       }
     } catch (err: any) {
@@ -258,19 +275,13 @@ export const DebuggingArenaPage: React.FC = () => {
         <div className="lg:col-span-7 flex flex-col h-full overflow-hidden">
           {/* Editor */}
           <div className="h-[65%] border-b border-slate-800 relative">
-            <Editor
+            <CodeEditor
               height="100%"
               language={exercise.language === 'javascript' ? 'javascript' : exercise.language === 'python' ? 'python' : 'plaintext'}
-              theme="vs-dark"
+              theme={theme === 'light' ? 'light' : 'vs-dark'}
               value={code}
               onChange={(value) => setCode(value || '')}
               options={{
-                fontSize: 13,
-                fontFamily: "'JetBrains Mono', Consolas, monospace",
-                minimap: { enabled: false },
-                scrollBeyondLastLine: false,
-                lineNumbers: 'on',
-                automaticLayout: true,
                 tabSize: 2,
               }}
             />
@@ -304,14 +315,41 @@ export const DebuggingArenaPage: React.FC = () => {
                       : 'bg-rose-950/20 border-rose-500/30 text-rose-300'
                   }`}
                 >
-                  <p className="font-sans font-semibold mb-1">{testResult.message}</p>
-                  {testResult.details && (
+                  <p className="font-sans font-semibold mb-2">{testResult.message}</p>
+                  {Array.isArray(testResult.testResults) && testResult.testResults.length > 0 ? (
+                    <div className="space-y-2">
+                      {testResult.testResults.map((tr: any, idx: number) => (
+                        <div
+                          key={idx}
+                          className={`p-2 rounded border text-[11px] ${
+                            tr.passed
+                              ? 'bg-emerald-950/30 border-emerald-500/20 text-emerald-200'
+                              : 'bg-rose-950/30 border-rose-500/20 text-rose-200'
+                          }`}
+                        >
+                          <div className="font-sans font-bold mb-1">
+                            {tr.passed ? '✓' : '✗'} Case {idx + 1}: {tr.input}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-slate-400">Expected:</span>
+                              <pre className="bg-black/40 p-1 rounded mt-0.5 text-teal-300 whitespace-pre-wrap">{tr.expectedOutput}</pre>
+                            </div>
+                            <div>
+                              <span className="text-slate-400">Actual:</span>
+                              <pre className="bg-black/40 p-1 rounded mt-0.5 text-slate-200 whitespace-pre-wrap">{tr.actualOutput || '(no output)'}</pre>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : testResult.details ? (
                     <pre className="text-[11px] bg-black/40 p-2 rounded mt-1 overflow-x-auto">
                       {typeof testResult.details === 'string'
                         ? testResult.details
                         : JSON.stringify(testResult.details, null, 2)}
                     </pre>
-                  )}
+                  ) : null}
                 </div>
               </div>
             ) : (

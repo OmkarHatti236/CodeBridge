@@ -5,9 +5,11 @@ import User from '../models/User.js';
 import LearningActivity from '../models/LearningActivity.js';
 import { AppError } from '../utils/AppError.js';
 import { checkAndAwardAchievements } from '../services/achievementService.js';
+import { runDebuggingSuite } from '../utils/localRunner.js';
 
 const attemptSchema = z.object({
   submittedCode: z.string().min(1, 'Code is required').max(50000),
+  hintsUsed: z.number().min(0).max(10).optional(),
 });
 
 // GET /api/v1/debugging
@@ -90,6 +92,47 @@ export const getExercise = async (req, res, next) => {
   }
 };
 
+// POST /api/v1/debugging/:id/test (Dry-run regression suite)
+export const testFix = async (req, res, next) => {
+  try {
+    const parsed = attemptSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return next(new AppError(parsed.error.errors[0].message, 400));
+    }
+
+    const exercise = await DebuggingExercise.findById(req.params.id).select('+fixedCode');
+    if (!exercise || !exercise.isPublished) {
+      return next(new AppError('Exercise not found.', 404));
+    }
+
+    const testResults = await runDebuggingSuite({
+      code: parsed.data.submittedCode,
+      language: exercise.language,
+      exercise,
+    });
+
+    const passedCount = testResults.filter((r) => r.passed).length;
+    const totalCount = testResults.length || 1;
+    const passed = testResults.length > 0 && passedCount === testResults.length;
+
+    return res.json({
+      success: true,
+      data: {
+        status: passed ? 'PASSED' : 'FAILED',
+        passed,
+        passedCount,
+        totalCount,
+        testResults,
+        message: passed
+          ? `All ${totalCount} regression checks passed! Submit your resolution to claim XP.`
+          : `${passedCount}/${totalCount} checks passed. Inspect the failing output below.`,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // POST /api/v1/debugging/:id/attempt
 export const submitAttempt = async (req, res, next) => {
   try {
@@ -105,32 +148,37 @@ export const submitAttempt = async (req, res, next) => {
 
     const { submittedCode } = parsed.data;
 
-    // Simple structural comparison — in production replace with Judge0 execution
-    const normalise = (code) => code.replace(/\s+/g, ' ').trim().toLowerCase();
-    const testResults = exercise.testCases.map((tc, i) => ({
-      input: tc.input,
-      expectedOutput: tc.expectedOutput,
-      actualOutput: 'Evaluation requires Judge0 execution',
-      passed: false, // placeholder until Judge0 runs the fixed code
-    }));
+    // Run real regression tests against submitted code
+    const testResults = await runDebuggingSuite({
+      code: submittedCode,
+      language: exercise.language,
+      exercise,
+    });
+
+    const passedCount = testResults.filter((r) => r.passed).length;
+    const totalCount = testResults.length || 1;
+    const allPassed = testResults.length > 0 && passedCount === testResults.length;
 
     // Count how many hints this student has used
     const hintDocs = await DebuggingAttempt.find({
       student: req.user._id,
       exercise: exercise._id,
-    }).sort({ createdAt: 1 });
+    }).sort({ createdAt: -1 });
 
-    const hintsUsed = hintDocs.length > 0 ? hintDocs[0].hintsUsed : 0;
+    const recordedHints = hintDocs.length > 0 ? hintDocs[0].hintsUsed : 0;
+    const hintsUsed = Math.max(recordedHints, parsed.data.hintsUsed || 0);
 
-    // For dev/demo: if code is longer than broken code and non-empty, treat as passed
-    const brokenNorm = normalise(exercise.brokenCode);
-    const submittedNorm = normalise(submittedCode);
-    const likelyCorrected = submittedNorm !== brokenNorm && submittedCode.length >= exercise.brokenCode.length * 0.6;
+    const alreadySolved = await DebuggingAttempt.exists({
+      student: req.user._id,
+      exercise: exercise._id,
+      status: 'PASSED',
+    });
 
-    const status = likelyCorrected ? 'PASSED' : 'FAILED';
-    const passedCount = likelyCorrected ? exercise.testCases.length : 0;
-
-    const xpAwarded = status === 'PASSED' ? Math.max(exercise.xpReward - hintsUsed * 3, 5) : 0;
+    const status = allPassed ? 'PASSED' : 'FAILED';
+    const xpAwarded =
+      status === 'PASSED' && !alreadySolved
+        ? Math.max(exercise.xpReward - hintsUsed * 3, 5)
+        : 0;
 
     const attempt = await DebuggingAttempt.create({
       student: req.user._id,
@@ -138,9 +186,9 @@ export const submitAttempt = async (req, res, next) => {
       submittedCode,
       status,
       hintsUsed,
-      testResults: testResults.map((r) => ({ ...r, passed: status === 'PASSED' })),
+      testResults,
       passedCount,
-      totalCount: exercise.testCases.length || 1,
+      totalCount,
       xpAwarded,
     });
 
@@ -148,20 +196,28 @@ export const submitAttempt = async (req, res, next) => {
       exercise.completionCount += 1;
       await exercise.save();
 
-      const user = await User.findById(req.user._id);
-      user.xp += xpAwarded;
-      user.updateStreak();
-      await user.save();
+      if (!alreadySolved) {
+        const user = await User.findById(req.user._id);
+        if (user) {
+          user.xp += xpAwarded;
+          user.updateStreak();
+          user.incrementSkills({
+            debugging: 3,
+            codeQuality: 1,
+          });
+          await user.save();
+        }
 
-      await LearningActivity.create({
-        student: req.user._id,
-        type: 'DEBUG_SOLVED',
-        referenceId: exercise._id,
-        referenceModel: 'DebuggingExercise',
-        xpEarned: xpAwarded,
-      });
+        await LearningActivity.create({
+          student: req.user._id,
+          type: 'DEBUG_SOLVED',
+          referenceId: exercise._id,
+          referenceModel: 'DebuggingExercise',
+          xpEarned: xpAwarded,
+        });
 
-      await checkAndAwardAchievements(req.user._id, 'DEBUG_SOLVED');
+        await checkAndAwardAchievements(req.user._id, 'DEBUG_SOLVED');
+      }
     } else {
       await LearningActivity.create({
         student: req.user._id,
@@ -179,11 +235,15 @@ export const submitAttempt = async (req, res, next) => {
         status,
         passedCount,
         totalCount: attempt.totalCount,
+        testResults,
         xpAwarded,
+        alreadySolved: Boolean(alreadySolved),
         message:
           status === 'PASSED'
-            ? `Great job! You fixed the bug and earned ${xpAwarded} XP.`
-            : 'The submitted code did not fully resolve the issue. Try again!',
+            ? alreadySolved
+              ? 'All checks passed! (You already earned XP for this exercise.)'
+              : `Great job! You fixed the bug and earned ${xpAwarded} XP.`
+            : `${passedCount}/${totalCount} checks passed. The submitted code did not fully resolve the issue.`,
       },
     });
   } catch (error) {

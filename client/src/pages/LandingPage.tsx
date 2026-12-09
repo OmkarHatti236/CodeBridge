@@ -226,7 +226,7 @@ export const LandingPage: React.FC = () => {
 
       {/* Call to action card */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="rounded-3xl p-8 sm:p-12 bg-gradient-to-r from-teal-900/40 via-[#0a1628] to-blue-900/40 border border-teal-500/30 text-center relative overflow-hidden">
+        <div className="dark-banner rounded-3xl p-8 sm:p-12 bg-gradient-to-r from-teal-900/40 via-[#0a1628] to-blue-900/40 border border-teal-500/30 text-center relative overflow-hidden">
           <h2 className="text-3xl sm:text-4xl font-extrabold text-white font-['Outfit'] mb-4">
             Ready to upgrade from classroom code to production engineering?
           </h2>

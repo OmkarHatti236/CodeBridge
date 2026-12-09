@@ -5,6 +5,7 @@ import User from '../models/User.js';
 import LearningActivity from '../models/LearningActivity.js';
 import { AppError } from '../utils/AppError.js';
 import { checkAndAwardAchievements } from '../services/achievementService.js';
+import { analyzeCodeReview } from '../services/localAiEngine.js';
 
 const submitTaskSchema = z.object({
   notes: z.string().max(5000).optional().default(''),
@@ -53,21 +54,24 @@ export const getProject = async (req, res, next) => {
       return next(new AppError('Project not found.', 404));
     }
 
-    // Attach submission status for this student
+    // Attach submission status & feedback for this student
     let taskStatuses = {};
+    let taskSubmissions = {};
     if (req.user) {
       const submissions = await ProjectSubmission.find({
         student: req.user._id,
         project: project._id,
-      }).select('taskId status');
+      }).select('taskId status repositoryUrl notes reviewFeedback xpAwarded updatedAt');
       submissions.forEach((s) => {
-        taskStatuses[s.taskId.toString()] = s.status;
+        const tid = s.taskId.toString();
+        taskStatuses[tid] = s.status;
+        taskSubmissions[tid] = s;
       });
     }
 
     return res.json({
       success: true,
-      data: { project, taskStatuses },
+      data: { project, taskStatuses, taskSubmissions },
     });
   } catch (error) {
     next(error);
@@ -129,8 +133,24 @@ export const submitTask = async (req, res, next) => {
     });
 
     if (existing && ['COMPLETED', 'UNDER_REVIEW'].includes(existing.status)) {
-      return next(new AppError('This task is already submitted or under review.', 400));
+      return next(new AppError('This task is already completed or under review.', 400));
     }
+
+    // Generate automated PR-style mentor feedback
+    let reviewFeedback = `PR link (${parsed.data.repositoryUrl || 'submitted'}) logged for "${task.title}".`;
+    if (parsed.data.codeSnippet && parsed.data.codeSnippet.trim().length > 10) {
+      const audit = analyzeCodeReview({
+        code: parsed.data.codeSnippet,
+        language: 'javascript',
+        problemTitle: task.title,
+      });
+      reviewFeedback = `Automated PR Audit (${audit.overallScore}/100): ${audit.summary} Next focus: ${audit.suggestions[0]}`;
+    } else if (parsed.data.notes && parsed.data.notes.trim().length > 15) {
+      reviewFeedback = `Architecture notes reviewed for "${task.title}". Verify all ${task.acceptanceCriteria?.length || 0} acceptance criteria with integration tests.`;
+    }
+
+    const firstSubmission = !existing;
+    const xpToAward = firstSubmission ? (task.xpReward || 25) : 0;
 
     const submissionData = {
       student: req.user._id,
@@ -140,6 +160,8 @@ export const submitTask = async (req, res, next) => {
       codeSnippet: parsed.data.codeSnippet,
       repositoryUrl: parsed.data.repositoryUrl || '',
       status: 'SUBMITTED',
+      reviewFeedback,
+      xpAwarded: existing ? existing.xpAwarded : xpToAward,
     };
 
     let submission;
@@ -150,12 +172,26 @@ export const submitTask = async (req, res, next) => {
       submission = await ProjectSubmission.create(submissionData);
     }
 
+    if (firstSubmission) {
+      const user = await User.findById(req.user._id);
+      if (user) {
+        user.xp += xpToAward;
+        user.updateStreak();
+        user.incrementSkills({
+          projectDevelopment: 4,
+          apiDevelopment: 3,
+          collaboration: 3,
+        });
+        await user.save();
+      }
+    }
+
     await LearningActivity.create({
       student: req.user._id,
       type: 'PROJECT_SUBMITTED',
       referenceId: project._id,
       referenceModel: 'IndustryProject',
-      xpEarned: 0,
+      xpEarned: xpToAward,
       metadata: { taskId, taskTitle: task.title },
     });
 
@@ -163,7 +199,9 @@ export const submitTask = async (req, res, next) => {
 
     return res.status(existing ? 200 : 201).json({
       success: true,
-      message: 'Task submitted successfully.',
+      message: firstSubmission
+        ? `Task submitted! +${xpToAward} XP awarded.`
+        : 'Task submission updated.',
       data: { submission },
     });
   } catch (error) {

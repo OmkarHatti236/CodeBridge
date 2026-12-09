@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 
 const testCaseSchema = new mongoose.Schema({
-  input: { type: String, required: true },
-  expectedOutput: { type: String, required: true },
+  input: { type: String, default: '' },
+  expectedOutput: { type: String, default: '' },
   isHidden: { type: Boolean, default: false },
   explanation: { type: String, default: '' },
 });
@@ -101,6 +101,5 @@ codingProblemSchema.pre('save', function (next) {
 
 codingProblemSchema.index({ difficulty: 1, category: 1 });
 codingProblemSchema.index({ isPublished: 1 });
-codingProblemSchema.index({ slug: 1 });
 
 export default mongoose.model('CodingProblem', codingProblemSchema);
